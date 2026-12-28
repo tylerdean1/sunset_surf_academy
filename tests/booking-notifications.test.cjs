@@ -30,6 +30,12 @@ function worker(options = {}) {
     setTimeout(callback, duration) { delays.push(duration); callback(); },
     require(name) {
       if (name === '@/lib/supabaseAdmin') return { getSupabaseAdmin: () => supabase };
+      if (name === '@/lib/server/bookingSms') return {
+        async sendBookingSms(payload) {
+          sent.push({ kind: 'admin_sms', bookingId: payload.id });
+          return options.deliveries?.admin_sms || { status: 'sent', id: 'provider-sms' };
+        },
+      };
       if (name === '@/lib/server/bookingEmail') return {
         async sendBookingEmail(kind, payload) {
           sent.push({ kind, bookingId: payload.id });
@@ -59,7 +65,7 @@ test('partial provider failure persists both lease outcomes and keeps the failed
   assert.equal(completed[1].args.p_error, 'Provider failed');
   assert.equal(completed[1].args.p_lease_token, 'lease-1');
   assert.equal(instance.calls[0].args.p_booking_id, 'booking-1');
-  assert.equal(instance.calls[0].args.p_limit, 2);
+  assert.equal(instance.calls[0].args.p_limit, 3);
 });
 
 test('scheduled catch-up claims a bounded batch and spaces pairs without dropping any lease', async () => {
@@ -84,4 +90,18 @@ test('an uncompleted lease is reported as queued rather than falsely claiming a 
   const result = await instance.run('booking-1');
   assert.equal(result.admin, 'queued');
   assert.equal(result.customer, 'queued');
+});
+
+test('SMS has its own lease and does not change the customer or admin email status', async () => {
+  const instance = worker({ rows: [notification(1), notification(2, 'customer'), notification(3, 'admin_sms')],
+    deliveries: { admin_sms: { status: 'failed' } },
+    statuses: [{ recipient_kind: 'admin', status: 'sent' }, { recipient_kind: 'customer', status: 'sent' }, { recipient_kind: 'admin_sms', status: 'queued' }] });
+  const result = await instance.run('booking-1');
+  assert.equal(result.admin, 'sent');
+  assert.equal(result.customer, 'sent');
+  assert.equal(Object.hasOwn(result, 'admin_sms'), false);
+  assert.equal(instance.sent.filter(item => item.kind === 'admin_sms').length, 1);
+  const completed = instance.calls.filter(call => call.name === 'complete_booking_notification');
+  assert.equal(completed.length, 3);
+  assert.equal(completed.find(call => call.args.p_id === 'notification-3').args.p_provider_id, null);
 });

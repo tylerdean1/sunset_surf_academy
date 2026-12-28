@@ -27,7 +27,7 @@ Content (pages + media) is managed via Supabase (Postgres + Storage). Booking is
 ### What is still stubbed / not wired
 - Availability: `GET /api/availability` returns `{ slots: [] }`
 - “Bookings create” pipeline: `POST /api/bookings/create` returns `501`
-- SMS alerts are not configured; the booking email flow uses Resend
+- SMS alerts require gateway pairing and explicit activation; see [OpenSMS setup](docs/opensms-setup.md). The booking email flow uses Resend.
 - Stripe: webhook route is not implemented (folder exists, no handler)
 
 ## Local setup

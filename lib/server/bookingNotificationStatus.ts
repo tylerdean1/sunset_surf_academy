@@ -1,5 +1,7 @@
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 
+import { inspectBookingSms } from '@/lib/server/bookingSms';
+
 export async function inspectBookingNotifications(bookingId: string) {
   const { data, error } = await getSupabaseAdmin().from('booking_notifications')
     .select('recipient_kind,status,attempts,provider_message_id,last_error').eq('booking_id', bookingId);
@@ -7,7 +9,9 @@ export async function inspectBookingNotifications(bookingId: string) {
   const apiKey = process.env.RESEND_API_KEY;
   return Promise.all((data ?? []).map(async row => {
     let providerEvent: string | null = null;
-    if (apiKey && row.provider_message_id) {
+    if (row.recipient_kind === 'admin_sms') {
+      providerEvent = row.provider_message_id ? await inspectBookingSms(row.provider_message_id) : null;
+    } else if (apiKey && row.provider_message_id) {
       try {
         const response = await fetch(`https://api.resend.com/emails/${encodeURIComponent(row.provider_message_id)}`, {
           headers: { Authorization: `Bearer ${apiKey}` }, cache: 'no-store', signal: AbortSignal.timeout(8000),
